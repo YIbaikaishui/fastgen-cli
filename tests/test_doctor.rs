@@ -5,13 +5,24 @@ use std::process::Command;
 
 use fastgen_cli::cli::run_with;
 use fastgen_cli::generators::project::generate_project;
+use fastgen_cli::layout::Style;
 
 fn fastgen() -> Command {
     Command::new(env!("CARGO_BIN_EXE_fastgen"))
 }
 
 fn scaffold(dir: &std::path::Path) {
-    generate_project("demo", dir, None, "", "0.1.0", false, false).unwrap();
+    generate_project(
+        "demo",
+        dir,
+        None,
+        "",
+        "0.1.0",
+        Style::Official,
+        false,
+        false,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -34,17 +45,17 @@ fn clean_project_exits_zero() {
 fn stale_registry_entry_exits_one() {
     let tmp = tempfile::tempdir().unwrap();
     scaffold(tmp.path());
-    // Register a module via the library, then delete its directory.
+    // Register a router via the library, then delete its file.
     run_with([
         "fastgen",
         "make",
-        "module",
+        "router",
         "user",
         "--dir",
         tmp.path().to_str().unwrap(),
     ])
     .unwrap();
-    std::fs::remove_dir_all(tmp.path().join("src").join("modules").join("user")).unwrap();
+    std::fs::remove_file(tmp.path().join("app").join("routers").join("user.py")).unwrap();
 
     let out = fastgen()
         .args(["doctor", "--dir", tmp.path().to_str().unwrap()])
@@ -61,13 +72,13 @@ fn fix_repairs_and_second_run_is_clean() {
     run_with([
         "fastgen",
         "make",
-        "module",
+        "router",
         "user",
         "--dir",
         tmp.path().to_str().unwrap(),
     ])
     .unwrap();
-    std::fs::remove_dir_all(tmp.path().join("src").join("modules").join("user")).unwrap();
+    std::fs::remove_file(tmp.path().join("app").join("routers").join("user.py")).unwrap();
 
     let fixed = fastgen()
         .args(["doctor", "--dir", tmp.path().to_str().unwrap(), "--fix"])
@@ -96,4 +107,41 @@ fn json_output_is_machine_readable() {
     assert_eq!(parsed["errors"], 0);
     assert_eq!(parsed["warnings"], 0);
     assert!(parsed["issues"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn modular_project_doctor_is_clean() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("mod");
+    generate_project(
+        "mod",
+        &root,
+        None,
+        "",
+        "0.1.0",
+        Style::Modular,
+        false,
+        false,
+    )
+    .unwrap();
+    run_with([
+        "fastgen",
+        "make",
+        "module",
+        "user",
+        "--dir",
+        root.to_str().unwrap(),
+    ])
+    .unwrap();
+    let out = fastgen()
+        .args(["doctor", "--dir", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("clean"));
 }

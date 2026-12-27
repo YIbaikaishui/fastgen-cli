@@ -9,16 +9,16 @@ use owo_colors::OwoColorize;
 
 use crate::agent::{self, resolve as resolve_agent, Agent, AgentSelection};
 use crate::generators::{
-    alembic, core, main as main_sync, module as module_gen, project as project_gen,
-    registry as registry_gen,
+    alembic, core, main as main_sync, module as module_gen, official as official_gen,
+    project as project_gen, registry as registry_gen, resource as resource_gen,
 };
-use crate::layout::source_dir_name;
+use crate::layout::{read_style, source_dir_name, Style};
 use crate::layouts::{self, LayoutSource};
-use crate::naming::to_snake;
+use crate::naming::{to_plural, to_snake};
 use crate::prompt;
 use crate::reconcile;
 use crate::validate;
-use crate::writers::{report, Status};
+use crate::writers::{report, GeneratedFile, Status};
 
 const NEXT_STEPS: &str = "Next steps:\n\
 \x20 1. Add the dependency:  uv add alembic\n\
@@ -31,7 +31,7 @@ const NEXT_STEPS: &str = "Next steps:\n\
 #[command(
     name = "fastgen",
     version,
-    about = "FastAPI feature-based module manager (nest-cli style).",
+    about = "Scaffold and manage FastAPI projects — official layout (routers, models, schemas) by default.",
     arg_required_else_help = true
 )]
 struct Cli {
@@ -46,10 +46,12 @@ struct Cli {
 enum Commands {
     /// Scaffold a new best-practice `FastAPI` project.
     ///
-    /// Generates a `src`-layout project: `.env`, `src/main.py`, `src/core/`
-    /// (config + async database), the `src/modules/` registry, a `tests/` suite,
-    /// plus `pyproject.toml` / `.gitignore` / `.python-version`. The project is
-    /// immediately manageable with `fastgen make module` / `fastgen list`.
+    /// By default generates the official FastAPI layout: `app/main.py`,
+    /// `app/dependencies.py`, `app/core/`, `app/models/`, `app/schemas/`,
+    /// `app/routers/` (router registry), plus `tests/` with in-memory DB
+    /// fixtures, Alembic migrations and `pyproject.toml` / `.gitignore` /
+    /// `.python-version`. Use `--style modular` for the v1
+    /// `<src>/modules/<feature>/` vertical-slice layout.
     New {
         /// Project name, or '.' to scaffold into --dir.
         name: String,
@@ -66,10 +68,14 @@ enum Commands {
         /// that fills the scaffold with real code. Omit for the bare template.
         #[arg(long)]
         ai: Option<String>,
-        /// Project layout: `advanced`, `basic`, `local`, or a git URL/path.
-        /// Prompts interactively when omitted in a terminal.
+        /// Project layout: `official` / `local` (built-in, default), `advanced`,
+        /// `basic`, or a git URL/path. Prompts interactively when omitted in a terminal.
         #[arg(long)]
         layout: Option<String>,
+        /// Structure style for the built-in layout: `official` (FastAPI recommended
+        /// layout, default) or `modular` (v1 `<src>/modules/<feature>/` slices).
+        #[arg(long, default_value = "official", value_parser = ["official", "modular"])]
+        style: String,
         /// Shorthand for `--layout <url>`: clone any layout repository.
         #[arg(long, short = 'r')]
         repo: Option<String>,
@@ -80,7 +86,7 @@ enum Commands {
         #[arg(long, short = 'f')]
         force: bool,
     },
-    /// Scaffold modules and core infrastructure.
+    /// Scaffold routers, schemas, modules and CRUD resources.
     #[command(subcommand_required = true, arg_required_else_help = true)]
     Make {
         #[command(subcommand)]
@@ -92,14 +98,14 @@ enum Commands {
         #[command(subcommand)]
         command: InitCommands,
     },
-    /// List registered modules and their boundaries.
+    /// List registered routers/modules and their boundaries.
     List {
         /// Target project root.
         #[arg(long, short = 'd', default_value = ".")]
         dir: PathBuf,
     },
     /// Check a project for structure drift (stale registry entries, unmounted
-    /// modules, broken auto-mount, syntax errors). Exit code 1 on errors —
+    /// routers, broken auto-mount, syntax errors). Exit code 1 on errors —
     /// CI-gateable.
     Doctor {
         /// Target project root.
@@ -120,12 +126,45 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum MakeCommands {
-    /// Scaffold a feature module and register it.
+    /// Scaffold a router module and register it (official layout).
     ///
-    /// Generates a minimal module skeleton (schemas / service / router /
-    /// __init__) that outlines the module's shape; fill in the entity fields and
-    /// business logic yourself. The shared core/ database scaffolding and the
-    /// module registry are created automatically.
+    /// Writes `<src>/routers/<name>.py` with an `APIRouter` skeleton, adds it
+    /// to the router registry and wires the auto-mount block in `main.py`.
+    Router {
+        /// Router name, e.g. user
+        name: String,
+        /// Target project root.
+        #[arg(long, short = 'd', default_value = ".")]
+        dir: PathBuf,
+        /// Preview files without writing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Overwrite existing files.
+        #[arg(long, short = 'f')]
+        force: bool,
+    },
+    /// Scaffold a Pydantic schema module (official layout).
+    ///
+    /// Writes `<src>/schemas/<name>.py` with `XBase` / `XCreate` / `XUpdate` /
+    /// `XRead` skeletons.
+    Schema {
+        /// Schema name, e.g. user
+        name: String,
+        /// Target project root.
+        #[arg(long, short = 'd', default_value = ".")]
+        dir: PathBuf,
+        /// Preview files without writing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Overwrite existing files.
+        #[arg(long, short = 'f')]
+        force: bool,
+    },
+    /// Scaffold a feature module (modular layout) or a router (official layout).
+    ///
+    /// In the modular layout this generates a minimal vertical-slice skeleton
+    /// (schemas / service / router / domain / infrastructure) and registers it.
+    /// In the official layout it is an alias for `make router`.
     Module {
         /// Feature name, e.g. user
         feature: String,
@@ -145,10 +184,9 @@ enum MakeCommands {
     },
     /// Generate a **working** CRUD resource and register it.
     ///
-    /// Unlike `make module` (a skeleton to fill in), a resource is complete:
-    /// real columns from `--fields`, a service that maps payloads onto the
-    /// entity, offset pagination, and a test suite that exercises the whole
-    /// CRUD loop.
+    /// Complete CRUD slice from `--fields`: in the official layout a model,
+    /// schemas, an inline `SessionDep` router and a test module; in the modular
+    /// layout a full vertical slice with a service, repository and test suite.
     Resource {
         /// Resource name, e.g. product
         name: String,
@@ -175,7 +213,7 @@ enum InitCommands {
     ///
     /// Writes `alembic.ini` and `migrations/` (async env + an empty baseline
     /// revision), wiring `DATABASE_URL` from the project's settings and
-    /// `Base.metadata` from the module registry. Existing files are never
+    /// `Base.metadata` from the project's models. Existing files are never
     /// overwritten.
     Alembic {
         /// Target project root.
@@ -187,11 +225,6 @@ enum InitCommands {
     },
 }
 
-/// Run the CLI from the process arguments.
-///
-/// # Errors
-///
-/// Returns an error when argument parsing fails or a command fails.
 /// Run the CLI from the process arguments (`FASTGEN_AGENT_CMD` overrides agent
 /// detection; `--agent` wins over it).
 ///
@@ -209,9 +242,6 @@ pub fn main() -> anyhow::Result<()> {
 
 /// Testable entrypoint: parse an explicit argument vector and run it.
 ///
-/// # Errors
-///
-/// Returns an error when argument parsing fails or a command fails.
 /// # Errors
 ///
 /// Returns an error when argument parsing fails or a command fails.
@@ -278,6 +308,7 @@ fn execute(command: Commands, selection: &AgentSelection) -> anyhow::Result<()> 
             description,
             ai,
             layout,
+            style,
             repo,
             dry_run,
             force,
@@ -288,6 +319,7 @@ fn execute(command: Commands, selection: &AgentSelection) -> anyhow::Result<()> 
             &description,
             ai.as_deref(),
             layout.as_deref(),
+            &style,
             repo.as_deref(),
             selection,
             dry_run,
@@ -316,11 +348,14 @@ fn cmd_new(
     description: &str,
     ai: Option<&str>,
     layout: Option<&str>,
+    style: &str,
     repo: Option<&str>,
     selection: &AgentSelection,
     dry_run: bool,
     force: bool,
 ) -> anyhow::Result<()> {
+    let style = Style::parse(style)
+        .ok_or_else(|| anyhow::anyhow!("unknown style '{style}' (expected: official, modular)"))?;
     let dir = resolve_dir(dir);
     let target = if name == "." {
         dir.clone()
@@ -338,8 +373,9 @@ fn cmd_new(
     } else {
         LayoutSource::Local
     };
+    let is_local = matches!(source, LayoutSource::Local);
 
-    let files = match source {
+    let files = match &source {
         LayoutSource::Local => {
             if target.exists() && fs::read_dir(&target)?.next().is_some() && !force {
                 anyhow::bail!(
@@ -353,6 +389,7 @@ fn cmd_new(
                 title,
                 description,
                 "0.1.0",
+                style,
                 force,
                 dry_run,
             )?
@@ -362,71 +399,75 @@ fn cmd_new(
                 "{}",
                 format!("Cloning layout from {repo} (needs git + network)...").bold()
             );
-            layouts::clone_layout(&repo, &target, name)?
+            layouts::clone_layout(repo, &target, name)?
         }
     };
     report(&files, dry_run);
+
+    // The built-in layout's source dir follows --style; cloned layouts carry
+    // their own `.fastgen.json` written by `customize`.
+    let hint_source = if is_local {
+        match style {
+            Style::Official => "app".to_string(),
+            Style::Modular => "src".to_string(),
+        }
+    } else {
+        source_dir_name(&target)
+    };
+    let start_command = format!(
+        "cd {} && uv sync && uv run uvicorn {}.main:app --reload",
+        target.display(),
+        hint_source
+    );
     anstream::println!(
         "{}",
         format!("Project created at {}", target.display()).green()
     );
     if dry_run {
-        anstream::println!(
-            "{}",
-            format!(
-                "cd {} && uv sync && uv run uvicorn src.main:app --reload",
-                target.display()
-            )
-            .cyan()
-        );
+        anstream::println!("{}", start_command.cyan());
         return Ok(());
     }
     // The agent is opt-in: `fastgen new` alone is a pure deterministic scaffold.
     if let Some(spec) = ai {
-        let prompt = prompt::build_project_prompt(name, "src", &target, Some(spec))?;
-        run_agent_flow(selection, &prompt, &target, &target.join("src"))?;
+        let prompt = prompt::build_project_prompt(name, &hint_source, &target, Some(spec))?;
+        run_agent_flow(selection, &prompt, &target, &target.join(&hint_source))?;
     }
-    anstream::println!(
-        "{}",
-        format!(
-            "cd {} && uv sync && uv run uvicorn src.main:app --reload",
-            target.display()
-        )
-        .cyan()
-    );
+    anstream::println!("{}", start_command.cyan());
     Ok(())
 }
 
 fn cmd_make(command: &MakeCommands, selection: &AgentSelection) -> anyhow::Result<()> {
-    if let MakeCommands::Resource {
-        name,
-        dir,
-        fields,
-        dry_run,
-        force,
-    } = command
-    {
-        return cmd_make_resource(name, dir, fields.as_deref(), *dry_run, *force);
-    }
-    let (feature, dir, ai, dry_run, force) = match command {
+    match command {
+        MakeCommands::Router {
+            name,
+            dir,
+            dry_run,
+            force,
+        } => cmd_make_router(name, dir, *dry_run, *force),
+        MakeCommands::Schema {
+            name,
+            dir,
+            dry_run,
+            force,
+        } => cmd_make_schema(name, dir, *dry_run, *force),
         MakeCommands::Module {
             feature,
             dir,
             ai,
             dry_run,
             force,
-        } => (feature, dir, ai, dry_run, force),
-        // Handled by the early return above; keeps the match exhaustive.
-        MakeCommands::Resource { .. } => unreachable!("resource handled above"),
-    };
-    let dir = resolve_dir(dir);
-    let mut files = module_gen::generate_module(feature, &dir, None, *force, *dry_run)?;
-    files.extend(core::generate_core(&dir, None, *dry_run)?);
-    files.push(registry_gen::register_module(
-        &dir, feature, None, *dry_run,
-    )?);
-    files.push(main_sync::sync_main(&dir, None, *dry_run)?);
-    report(&files, *dry_run);
+        } => cmd_make_module(feature, dir, ai.as_deref(), *dry_run, *force, selection),
+        MakeCommands::Resource {
+            name,
+            dir,
+            fields,
+            dry_run,
+            force,
+        } => cmd_make_resource(name, dir, fields.as_deref(), *dry_run, *force),
+    }
+}
+
+fn warn_skipped(files: &[GeneratedFile], force: bool) {
     let skipped = files.iter().filter(|f| f.status == Status::Skipped).count();
     if skipped > 0 && !force {
         anstream::println!(
@@ -434,7 +475,108 @@ fn cmd_make(command: &MakeCommands, selection: &AgentSelection) -> anyhow::Resul
             format!("{skipped} file(s) already exist. Re-run with --force to overwrite.").yellow()
         );
     }
-    if *dry_run {
+}
+
+/// `fastgen make router` — official layout only.
+fn cmd_make_router(name: &str, dir: &Path, dry_run: bool, force: bool) -> anyhow::Result<()> {
+    let dir = resolve_dir(dir);
+    if read_style(&dir) != Style::Official {
+        anyhow::bail!(
+            "`fastgen make router` is only available in the official layout; this project uses the modular layout — use `fastgen make module {name}` instead."
+        );
+    }
+    let mut files = official_gen::generate_router(name, &dir, None, force, dry_run)?;
+    files.extend(core::generate_core(&dir, None, Style::Official, dry_run)?);
+    files.push(registry_gen::register_module(
+        &dir,
+        name,
+        None,
+        Style::Official,
+        dry_run,
+    )?);
+    files.push(main_sync::sync_main(
+        &dir,
+        None,
+        Style::Official,
+        dry_run,
+    )?);
+    report(&files, dry_run);
+    warn_skipped(&files, force);
+    if !dry_run {
+        anstream::println!(
+            "{}",
+            format!(
+                "{name}: router ready — mounted at /{}",
+                to_plural(&to_snake(name))
+            )
+            .cyan()
+        );
+    }
+    Ok(())
+}
+
+/// `fastgen make schema` — official layout only.
+fn cmd_make_schema(name: &str, dir: &Path, dry_run: bool, force: bool) -> anyhow::Result<()> {
+    let dir = resolve_dir(dir);
+    if read_style(&dir) != Style::Official {
+        anyhow::bail!(
+            "`fastgen make schema` is only available in the official layout; this project uses the modular layout — use `fastgen make module {name}` instead."
+        );
+    }
+    let files = official_gen::generate_schema(name, &dir, None, force, dry_run)?;
+    report(&files, dry_run);
+    warn_skipped(&files, force);
+    Ok(())
+}
+
+/// `fastgen make module` — modular layout skeleton; alias for `make router` on
+/// the official layout (with a deprecation notice).
+fn cmd_make_module(
+    feature: &str,
+    dir: &Path,
+    ai: Option<&str>,
+    dry_run: bool,
+    force: bool,
+    selection: &AgentSelection,
+) -> anyhow::Result<()> {
+    let dir = resolve_dir(dir);
+    if read_style(&dir) == Style::Official {
+        anstream::println!(
+            "{}",
+            "note: `make module` on the official layout is equivalent to `make router`; prefer `fastgen make router <name>`."
+                .yellow()
+        );
+        cmd_make_router(feature, &dir, dry_run, force)?;
+        if dry_run {
+            return Ok(());
+        }
+        let Some(spec) = ai else {
+            return Ok(());
+        };
+        let source = source_dir_name(&dir);
+        let prompt = prompt::build_module_prompt(feature, &source, &dir, Some(spec))?;
+        let router_root = dir.join(&source).join("routers");
+        return run_agent_flow(selection, &prompt, &dir, &router_root);
+    }
+
+    let mut files = module_gen::generate_module(feature, &dir, None, force, dry_run)?;
+    files.extend(core::generate_core(&dir, None, Style::Modular, dry_run)?);
+    files.push(registry_gen::register_module(
+        &dir,
+        feature,
+        None,
+        Style::Modular,
+        dry_run,
+    )?);
+    files.push(main_sync::sync_main(
+        &dir,
+        None,
+        Style::Modular,
+        dry_run,
+    )?);
+    report(&files, dry_run);
+    warn_skipped(&files, force);
+    if dry_run {
         return Ok(());
     }
     // The agent is opt-in: `fastgen make module` alone is a pure deterministic scaffold.
@@ -456,21 +598,21 @@ fn cmd_make_resource(
     dry_run: bool,
     force: bool,
 ) -> anyhow::Result<()> {
-    use crate::generators::resource::generate_resource;
-
     let dir = resolve_dir(dir);
-    let mut files = generate_resource(name, &dir, None, fields, force, dry_run)?;
-    files.extend(core::generate_core(&dir, None, dry_run)?);
-    files.push(registry_gen::register_module(&dir, name, None, dry_run)?);
-    files.push(main_sync::sync_main(&dir, None, dry_run)?);
+    let style = read_style(&dir);
+    let mut files = match style {
+        Style::Official => {
+            official_gen::generate_resource(name, &dir, None, fields, force, dry_run)?
+        }
+        Style::Modular => resource_gen::generate_resource(name, &dir, None, fields, force, dry_run)?,
+    };
+    files.extend(core::generate_core(&dir, None, style, dry_run)?);
+    files.push(registry_gen::register_module(
+        &dir, name, None, style, dry_run,
+    )?);
+    files.push(main_sync::sync_main(&dir, None, style, dry_run)?);
     report(&files, dry_run);
-    let skipped = files.iter().filter(|f| f.status == Status::Skipped).count();
-    if skipped > 0 && !force {
-        anstream::println!(
-            "{}",
-            format!("{skipped} file(s) already exist. Re-run with --force to overwrite.").yellow()
-        );
-    }
+    warn_skipped(&files, force);
     if !dry_run {
         anstream::println!(
             "{}",
@@ -483,7 +625,8 @@ fn cmd_make_resource(
 fn cmd_init(command: &InitCommands) -> anyhow::Result<()> {
     let InitCommands::Alembic { dir, dry_run } = command;
     let dir = resolve_dir(dir);
-    let files = alembic::generate_alembic(&dir, None, *dry_run)?;
+    let style = read_style(&dir);
+    let files = alembic::generate_alembic(&dir, None, style, *dry_run)?;
     report(&files, *dry_run);
     anstream::println!("{}", NEXT_STEPS.cyan());
     Ok(())
@@ -551,19 +694,24 @@ fn cmd_doctor(dir: &Path, fix: bool, strict: bool, json: bool) -> anyhow::Result
 
 fn cmd_list(dir: &Path) {
     let dir = resolve_dir(dir);
-    let rows = registry_gen::list_registered(&dir, None);
+    let style = read_style(&dir);
+    let rows = registry_gen::list_registered(&dir, None, style);
     let mut table = Table::new();
     table.load_preset(UTF8_FULL);
-    table.set_header(vec!["module", "path", "description"]);
+    table.set_header(vec!["name", "path", "description"]);
     for (name, import_path, doc) in &rows {
         table.add_row(vec![name.clone(), import_path.clone(), doc.clone()]);
     }
-    anstream::println!("{}", "Registered modules".bold());
+    anstream::println!("{}", "Registered routers".bold());
     anstream::println!("{table}");
     if rows.is_empty() {
+        let hint = match style {
+            Style::Official => "fastgen make router <name>",
+            Style::Modular => "fastgen make module <name>",
+        };
         anstream::println!(
             "{}",
-            "No modules registered yet. Run `fastgen make module <name>`.".yellow()
+            format!("No routers registered yet. Run `{hint}`.").yellow()
         );
     }
 }

@@ -1,4 +1,4 @@
-//! fastgen-cli: a `nest-cli` style module manager for `FastAPI`, written in Rust.
+//! fastgen-cli: a FastAPI project and CRUD scaffold generator, written in Rust.
 
 pub mod agent;
 pub mod cli;

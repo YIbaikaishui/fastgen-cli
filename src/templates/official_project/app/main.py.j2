@@ -1,0 +1,38 @@
+"""FastAPI application entrypoint.
+
+Router modules are loaded automatically from the registry
+(``{{ source }}.routers``), so adding a router via ``fastgen make router``
+requires no edits here.
+"""
+
+from __future__ import annotations
+
+import importlib
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from {{ source }}.core.database import engine
+from {{ source }}.routers import routers
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    # Schema is managed by Alembic: `uv run alembic upgrade head`.
+    yield
+    await engine.dispose()
+
+
+app = FastAPI(title={{ title|tojson }}, version={{ version|tojson }}, lifespan=lifespan)
+
+# --- fastgen: auto-mount (do not remove) ---
+for _import_path in routers.values():
+    _module = importlib.import_module(_import_path)
+    app.include_router(_module.router)
+# --- fastgen: end auto-mount ---
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}

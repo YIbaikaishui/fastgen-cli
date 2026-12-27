@@ -16,11 +16,6 @@ pub const TEMPLATES: &[TemplateFile] = &[
     },
     TemplateFile {
         dir: "alembic",
-        rel: "migrations/env.py.j2",
-        content: include_str!("templates/alembic/migrations/env.py.j2"),
-    },
-    TemplateFile {
-        dir: "alembic",
         rel: "migrations/script.py.mako.j2",
         content: include_str!("templates/alembic/migrations/script.py.mako.j2"),
     },
@@ -28,6 +23,16 @@ pub const TEMPLATES: &[TemplateFile] = &[
         dir: "alembic",
         rel: "migrations/versions/0001_initial.py.j2",
         content: include_str!("templates/alembic/migrations/versions/0001_initial.py.j2"),
+    },
+    TemplateFile {
+        dir: "modular_env",
+        rel: "migrations/env.py.j2",
+        content: include_str!("templates/modular_env.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_env",
+        rel: "migrations/env.py.j2",
+        content: include_str!("templates/official_env.py.j2"),
     },
     TemplateFile {
         dir: "core",
@@ -38,6 +43,11 @@ pub const TEMPLATES: &[TemplateFile] = &[
         dir: "core",
         rel: "database.py.j2",
         content: include_str!("templates/core/database.py.j2"),
+    },
+    TemplateFile {
+        dir: "core",
+        rel: "dependencies.py.j2",
+        content: include_str!("templates/core/dependencies.py.j2"),
     },
     TemplateFile {
         dir: "module",
@@ -223,6 +233,91 @@ pub const TEMPLATES: &[TemplateFile] = &[
         dir: "project",
         rel: "tests/test_health.py.j2",
         content: include_str!("templates/project/tests/test_health.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_project",
+        rel: ".env.example.j2",
+        content: include_str!("templates/official_project/.env.example.j2"),
+    },
+    TemplateFile {
+        dir: "official_project",
+        rel: ".env.j2",
+        content: include_str!("templates/official_project/.env.j2"),
+    },
+    TemplateFile {
+        dir: "official_project",
+        rel: ".gitignore.j2",
+        content: include_str!("templates/official_project/.gitignore.j2"),
+    },
+    TemplateFile {
+        dir: "official_project",
+        rel: ".python-version.j2",
+        content: include_str!("templates/official_project/.python-version.j2"),
+    },
+    TemplateFile {
+        dir: "official_project",
+        rel: "README.md.j2",
+        content: include_str!("templates/official_project/README.md.j2"),
+    },
+    TemplateFile {
+        dir: "official_project",
+        rel: "pyproject.toml.j2",
+        content: include_str!("templates/official_project/pyproject.toml.j2"),
+    },
+    TemplateFile {
+        dir: "official_project",
+        rel: "app/__init__.py.j2",
+        content: include_str!("templates/official_project/app/__init__.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_project",
+        rel: "app/main.py.j2",
+        content: include_str!("templates/official_project/app/main.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_project",
+        rel: "tests/__init__.py.j2",
+        content: include_str!("templates/official_project/tests/__init__.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_project",
+        rel: "tests/conftest.py.j2",
+        content: include_str!("templates/official_project/tests/conftest.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_project",
+        rel: "tests/test_health.py.j2",
+        content: include_str!("templates/official_project/tests/test_health.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_router",
+        rel: "{{ snake }}.py.j2",
+        content: include_str!("templates/official_router/{{ snake }}.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_schema",
+        rel: "{{ snake }}.py.j2",
+        content: include_str!("templates/official_schema/{{ snake }}.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_resource",
+        rel: "{{ source }}/models/{{ snake }}.py.j2",
+        content: include_str!("templates/official_resource/{{ source }}/models/{{ snake }}.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_resource",
+        rel: "{{ source }}/schemas/{{ snake }}.py.j2",
+        content: include_str!("templates/official_resource/{{ source }}/schemas/{{ snake }}.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_resource",
+        rel: "{{ source }}/routers/{{ snake }}.py.j2",
+        content: include_str!("templates/official_resource/{{ source }}/routers/{{ snake }}.py.j2"),
+    },
+    TemplateFile {
+        dir: "official_resource",
+        rel: "tests/test_{{ snake }}.py.j2",
+        content: include_str!("templates/official_resource/tests/test_{{ snake }}.py.j2"),
     },
 ];
 

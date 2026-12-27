@@ -4,13 +4,17 @@
 //! applied with ``uv run alembic upgrade head`` instead of deleting the dev DB.
 //! Files are only written when missing (idempotent, non-destructive), matching the
 //! ``core/`` behaviour.
+//!
+//! The ``migrations/env.py`` template depends on the project style: the official
+//! layout discovers models via ``pkgutil.iter_modules(models.__path__)``, the
+//! modular layout walks the module registry.
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use minijinja::{context, Value};
 
-use crate::layout::source_dir_name;
+use crate::layout::{source_dir_name, Style};
 use crate::render::render_tree;
 use crate::writers::GeneratedFile;
 
@@ -22,6 +26,7 @@ const ALEMBIC_TEMPLATE: &str = "alembic";
 pub fn generate_alembic(
     project_root: &Path,
     source: Option<&str>,
+    style: Style,
     dry_run: bool,
 ) -> anyhow::Result<Vec<GeneratedFile>> {
     let source = source.map_or_else(|| source_dir_name(project_root), ToString::to_string);
@@ -29,7 +34,13 @@ pub fn generate_alembic(
         source => source,
         create_date => now_utc_string(),
     };
-    render_tree(ALEMBIC_TEMPLATE, &ctx, project_root, false, dry_run)
+    let mut files = render_tree(ALEMBIC_TEMPLATE, &ctx, project_root, false, dry_run)?;
+    let env_template = match style {
+        Style::Official => "official_env",
+        Style::Modular => "modular_env",
+    };
+    files.extend(render_tree(env_template, &ctx, project_root, false, dry_run)?);
+    Ok(files)
 }
 
 /// Current UTC time as ``YYYY-MM-DD HH:MM:SS`` (the format Alembic stamps on revisions).

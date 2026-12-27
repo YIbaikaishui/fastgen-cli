@@ -155,7 +155,7 @@ fn generates_the_full_slice() {
             p.strip_prefix(tmp.path())
                 .unwrap()
                 .to_string_lossy()
-                .to_string()
+                .replace('\\', "/")
         })
         .collect();
     for expected in [

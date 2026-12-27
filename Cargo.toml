@@ -1,15 +1,15 @@
 [package]
 name = "fastgen-cli"
-version = "1.0.0"
+version = "2.0.0"
 edition = "2021"
 rust-version = "1.82"
-description = "FastAPI feature-based module manager (nest-cli style for FastAPI), written in Rust"
+description = "FastAPI project and CRUD scaffold generator, written in Rust"
 license = "MIT"
-keywords = ["fastapi", "code-generator", "scaffold", "cli", "nest-cli"]
+keywords = ["fastapi", "code-generator", "scaffold", "cli", "python"]
 categories = ["command-line-utilities", "development-tools"]
 repository = "https://github.com/YIbaikaishui/fastgen-cli"
 readme = "README.md"
-include = ["/src", "/LICENSE", "/README.md", "/README.zh-CN.md"]
+include = ["/src", "/LICENSE", "/README.md", "/README.zh-CN.md", "/assets/logo.svg"]
 
 [dependencies]
 anstream = "0.6"

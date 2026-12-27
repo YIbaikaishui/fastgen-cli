@@ -1,0 +1,16 @@
+"""{{ pascal }} router."""
+
+from fastapi import APIRouter
+
+router = APIRouter(prefix="/{{ plural }}", tags=["{{ plural }}"])
+
+# Add endpoints here. Example:
+#
+# from fastapi import HTTPException, status
+#
+# from {{ source }}.dependencies import SessionDep
+# from {{ source }}.schemas.{{ snake }} import {{ pascal }}Read
+#
+# @router.get("", response_model=list[{{ pascal }}Read])
+# async def list_{{ plural }}(session: SessionDep) -> list[{{ pascal }}Read]:
+#     ...

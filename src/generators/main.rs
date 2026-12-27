@@ -1,25 +1,34 @@
 //! Entrypoint sync: ensure ``<src>/main.py`` auto-mounts registry routers.
 //!
-//! `fastgen make module` calls [`sync_main`] so a freshly scaffolded router is
-//! served without hand-editing `main.py`. Injection is marker-based and
-//! idempotent; existing hand-written code is left untouched.
+//! `fastgen make router` / `make module` / `make resource` call [`sync_main`] so
+//! a freshly scaffolded router is served without hand-editing `main.py`.
+//! Injection is marker-based and idempotent; existing hand-written code is left
+//! untouched.
 
 use std::fs;
 use std::path::Path;
 
-use crate::layout::source_dir_name;
+use crate::layout::{source_dir_name, Style};
 use crate::writers::{write_file, GeneratedFile, Status};
 
 pub const MOUNT_MARKER: &str = "# --- fastgen: auto-mount (do not remove) ---";
 pub const MOUNT_END_MARKER: &str = "# --- fastgen: end auto-mount ---";
 
-const MOUNT_BLOCK: &[&str] = &[
-    MOUNT_MARKER,
-    "for _import_path in modules.values():",
-    "    _module = importlib.import_module(_import_path)",
-    "    app.include_router(_module.router)",
-    MOUNT_END_MARKER,
-];
+/// The auto-mount loop for `style`: iterates the `routers` (official) or
+/// `modules` (modular) registry dict.
+fn mount_block(style: Style) -> [&'static str; 5] {
+    let loop_line = match style {
+        Style::Official => "for _import_path in routers.values():",
+        Style::Modular => "for _import_path in modules.values():",
+    };
+    [
+        MOUNT_MARKER,
+        loop_line,
+        "    _module = importlib.import_module(_import_path)",
+        "    app.include_router(_module.router)",
+        MOUNT_END_MARKER,
+    ]
+}
 
 fn already_mounted(content: &str) -> bool {
     content.contains(MOUNT_MARKER) || content.contains("app.include_router(_module.router)")
@@ -64,12 +73,12 @@ fn insert_plain_import(group: &mut Vec<String>, imp: &str) {
     group.insert(pos, imp.to_string());
 }
 
-/// Place ``from <source>.modules import modules`` in the first-party import group.
+/// Place ``from <source>.<routers|modules> import ...`` in the first-party import group.
 ///
 /// Ruff's isort keeps ``<source>.*`` imports together, so the new import is inserted
 /// alphabetically inside the contiguous ``from <source>.`` run (a fresh group is
 /// appended when no such run exists).
-fn insert_module_import(groups: &mut Vec<Vec<String>>, imp: &str, source: &str) {
+fn insert_registry_import(groups: &mut Vec<Vec<String>>, imp: &str, source: &str) {
     let prefix = format!("from {source}.");
     for group in groups.iter_mut() {
         let Some(run_start) = group.iter().position(|line| line.starts_with(&prefix)) else {
@@ -93,8 +102,16 @@ fn insert_module_import(groups: &mut Vec<Vec<String>>, imp: &str, source: &str) 
     groups.push(vec![imp.to_string()]);
 }
 
+/// The registry import line for `style`.
+fn registry_import(source: &str, style: Style) -> String {
+    match style {
+        Style::Official => format!("from {source}.routers import routers"),
+        Style::Modular => format!("from {source}.modules import modules"),
+    }
+}
+
 /// Ensure the registry imports exist in the import region of `main.py`.
-fn insert_imports(lines: &[String], source: &str) -> Vec<String> {
+fn insert_imports(lines: &[String], source: &str, style: Style) -> Vec<String> {
     let mut lines = lines.to_vec();
     let mut idx = 0;
     if let Some(first) = lines.first() {
@@ -128,9 +145,9 @@ fn insert_imports(lines: &[String], source: &str) -> Vec<String> {
             insert_plain_import(&mut groups[0], "import importlib");
         }
     }
-    let module_imp = format!("from {source}.modules import modules");
-    if !lines.iter().any(|line| line.starts_with(&module_imp)) {
-        insert_module_import(&mut groups, &module_imp, source);
+    let registry_imp = registry_import(source, style);
+    if !lines.iter().any(|line| line.starts_with(&registry_imp)) {
+        insert_registry_import(&mut groups, &registry_imp, source);
     }
     let mut region: Vec<String> = Vec::new();
     for (i, group) in groups.iter().enumerate() {
@@ -152,6 +169,7 @@ fn insert_imports(lines: &[String], source: &str) -> Vec<String> {
 pub fn sync_main(
     project_root: &Path,
     source: Option<&str>,
+    style: Style,
     dry_run: bool,
 ) -> std::io::Result<GeneratedFile> {
     let source = source.map_or_else(|| source_dir_name(project_root), ToString::to_string);
@@ -173,15 +191,16 @@ pub fn sync_main(
     }
 
     let mut lines: Vec<String> = content.lines().map(ToOwned::to_owned).collect();
-    lines = insert_imports(&lines, &source);
+    lines = insert_imports(&lines, &source, style);
     let start = lines
         .iter()
         .position(|line| line.starts_with("app = FastAPI("));
+    let block = mount_block(style);
     let new_content = match start {
         None => format!(
             "{}\n{}",
             content.trim_end_matches('\n'),
-            MOUNT_BLOCK.join("\n")
+            block.join("\n")
         ),
         Some(start) => {
             let mut depth: usize = 0;
@@ -197,7 +216,7 @@ pub fn sync_main(
             }
             lines.splice(
                 (end + 1)..=end,
-                MOUNT_BLOCK.iter().map(|s| (*s).to_string()),
+                block.iter().map(|s| (*s).to_string()),
             );
             format!("{}\n", lines.join("\n"))
         }
@@ -226,7 +245,7 @@ mod tests {
         .iter()
         .map(ToString::to_string)
         .collect();
-        let out = insert_imports(&lines, "app");
+        let out = insert_imports(&lines, "app", Style::Modular);
         let block: Vec<&String> = out
             .iter()
             .filter(|l| l.starts_with("import ") || l.starts_with("from "))
@@ -241,5 +260,30 @@ mod tests {
         assert!(
             index_of("from fastapi import FastAPI") < index_of("from app.modules import modules")
         );
+    }
+
+    #[test]
+    fn insert_imports_uses_routers_for_official_style() {
+        let lines: Vec<String> = [
+            "from fastapi import FastAPI",
+            "",
+            "from app.core.database import engine",
+            "",
+            "app = FastAPI()",
+        ]
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+        let out = insert_imports(&lines, "app", Style::Official);
+        assert!(out
+            .iter()
+            .any(|l| l == "from app.routers import routers"));
+        assert!(!out.iter().any(|l| l.contains("from app.modules import modules")));
+    }
+
+    #[test]
+    fn mount_block_iterates_the_style_registry() {
+        assert!(mount_block(Style::Official).contains(&"for _import_path in routers.values():"));
+        assert!(mount_block(Style::Modular).contains(&"for _import_path in modules.values():"));
     }
 }

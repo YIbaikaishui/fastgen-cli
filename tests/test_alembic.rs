@@ -42,13 +42,36 @@ fn test_new_project_declares_alembic_dependency() {
 }
 
 #[test]
-fn test_env_py_wires_settings_and_registry() {
+fn test_official_env_py_imports_models_via_pkgutil() {
     let tmp = tempfile::tempdir().unwrap();
     let root = scaffold(&tmp);
     let env = read(&root.join("migrations").join("env.py"));
-    assert!(env.contains("from src.core.config import settings"));
-    assert!(env.contains("config.set_main_option(\"sqlalchemy.url\", settings.database_url)"));
+    assert!(env.contains("from app.core.config import settings"));
+    assert!(env.contains("from app import models"));
+    assert!(env.contains("pkgutil.iter_modules(models.__path__)"));
     assert!(env.contains("importlib.import_module"));
+    assert!(env.contains("config.set_main_option(\"sqlalchemy.url\", settings.database_url)"));
+    assert!(env.contains("async_engine_from_config"));
+}
+
+#[test]
+fn test_modular_env_py_walks_registry() {
+    let tmp = tempfile::tempdir().unwrap();
+    run_with([
+        "fastgen",
+        "new",
+        "demo",
+        "--style",
+        "modular",
+        "--dir",
+        tmp.path().to_str().unwrap(),
+    ])
+    .unwrap();
+    let root = tmp.path().join("demo");
+    let env = read(&root.join("migrations").join("env.py"));
+    assert!(env.contains("from src.core.config import settings"));
+    assert!(env.contains("from src.modules import modules"));
+    assert!(env.contains("for _import_path in modules.values():"));
     assert!(env.contains("async_engine_from_config"));
 }
 
@@ -56,7 +79,7 @@ fn test_env_py_wires_settings_and_registry() {
 fn test_generated_main_defers_schema_to_alembic() {
     let tmp = tempfile::tempdir().unwrap();
     let root = scaffold(&tmp);
-    let main = read(&root.join("src").join("main.py"));
+    let main = read(&root.join("app").join("main.py"));
     assert!(!main.contains("create_all"));
     assert!(main.contains("alembic upgrade head"));
 }

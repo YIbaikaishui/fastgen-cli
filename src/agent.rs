@@ -1,9 +1,9 @@
 //! AI agent integration: shell out to `codex` (preferred) or `opencode` to fill
 //! in fastgen's deterministic scaffolds with real code.
 //!
-//! fastgen owns the *structure*; the agent owns the *code*. Generation commands
-//! (`new`, `make module`) always invoke an agent — there is deliberately no
-//! degraded "no agent" mode.
+//! fastgen owns the *structure*; the agent owns the *code*. The agent is
+//! opt-in: generation commands (`new`, `make module`, `make router`) are pure
+//! deterministic scaffolds unless `--ai` is passed.
 
 use std::env;
 use std::ffi::OsStr;
@@ -296,6 +296,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn find_in_path_ignores_non_executable() {
         let (_dir, joined) = fake_path(&[("codex", false)]);
         assert!(find_in_path("codex", OsStr::new(&joined)).is_none());

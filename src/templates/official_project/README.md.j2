@@ -1,0 +1,55 @@
+# {{ title }}
+
+{{ description }}
+
+A FastAPI project following the official recommended layout: routers in
+`app/routers/`, SQLAlchemy models in `app/models/`, Pydantic schemas in
+`app/schemas/`, shared dependencies in `app/dependencies.py`.
+
+## Quick start
+
+```bash
+uv sync                          # install dependencies
+uv run alembic upgrade head      # create/apply DB schema (Alembic manages migrations)
+uv run uvicorn app.main:app --reload
+# docs at http://localhost:8000/docs
+```
+
+## Migrations
+
+After changing a model, generate and apply a migration:
+
+```bash
+uv run alembic revision --autogenerate -m "what changed"
+uv run alembic upgrade head
+```
+
+## Tests
+
+```bash
+uv run pytest
+```
+
+## Project structure
+
+```
+app/
+├── main.py                  # FastAPI app; routers auto-load from the registry
+├── dependencies.py          # shared dependencies (SessionDep)
+├── core/                    # shared infra (never overwritten by fastgen)
+│   ├── config.py            # pydantic-settings, reads .env
+│   └── database.py          # async SQLAlchemy Base / engine / get_session
+├── models/                  # SQLAlchemy models (one file per entity)
+├── schemas/                 # Pydantic schemas (one file per resource)
+└── routers/
+    └── __init__.py          # router registry (auto-maintained by fastgen)
+tests/                       # pytest suite (in-memory DB fixtures in conftest.py)
+migrations/                  # Alembic migrations (alembic.ini at project root)
+```
+
+Add a router or a complete CRUD resource with:
+
+```bash
+uv run fastgen make router <name>
+uv run fastgen make resource <name> --fields "name:str, price:decimal"
+```

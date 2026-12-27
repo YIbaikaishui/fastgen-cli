@@ -1,4 +1,4 @@
-//! Tests for ``fastgen make module`` generated output.
+//! Tests for ``fastgen make module`` generated output (modular layout).
 
 use std::path::Path;
 
@@ -9,6 +9,8 @@ fn scaffold(tmp: &tempfile::TempDir) -> std::path::PathBuf {
         "fastgen",
         "new",
         "demo",
+        "--style",
+        "modular",
         "--dir",
         tmp.path().to_str().unwrap(),
     ])

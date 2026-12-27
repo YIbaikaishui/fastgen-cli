@@ -9,7 +9,9 @@ use std::path::Path;
 
 use fastgen_cli::agent::AgentSelection;
 use fastgen_cli::cli::run_with_mode;
-use fastgen_cli::generators::{project::generate_project, registry::read_registry};
+use fastgen_cli::generators::project::generate_project;
+use fastgen_cli::generators::registry::read_registry;
+use fastgen_cli::layout::Style;
 
 /// Write an executable stub "agent" that simulates an agent editing the project
 /// (fills in the scaffolded module, creates an unregistered extra module).
@@ -30,7 +32,17 @@ fn stub_agent(dir: &Path) -> std::path::PathBuf {
 }
 
 fn scaffold(root: &Path) {
-    generate_project("demo", root, None, "", "0.1.0", false, false).unwrap();
+    generate_project(
+        "demo",
+        root,
+        None,
+        "",
+        "0.1.0",
+        Style::Modular,
+        false,
+        false,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -67,7 +79,7 @@ fn stub_agent_fills_scaffold_and_reconcile_registers_new_module() {
     assert!(model.contains("# filled by stub agent"));
 
     // The module the agent created but did not register was reconciled.
-    let registry = read_registry(tmp.path(), None);
+    let registry = read_registry(tmp.path(), None, Style::Modular);
     assert!(
         registry
             .iter()
@@ -149,6 +161,8 @@ fn new_command_runs_agent_when_not_dry_run() {
             "fastgen",
             "new",
             "demo",
+            "--style",
+            "modular",
             "--ai",
             "set it up",
             "--dir",
@@ -160,6 +174,6 @@ fn new_command_runs_agent_when_not_dry_run() {
 
     // `fastgen new` runs the agent over the whole project; the stub creates the
     // extra module even though the project starts empty.
-    let registry = read_registry(&tmp.path().join("demo"), None);
+    let registry = read_registry(&tmp.path().join("demo"), None, Style::Modular);
     assert!(registry.iter().any(|(name, _)| name == "extra"));
 }
