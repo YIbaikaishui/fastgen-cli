@@ -20,13 +20,16 @@
 
 ---
 
-## 为什么用 fastgen-cli？
+## 为什么 AI 时代仍然需要 fastgen-cli？
 
-FastAPI 官方推荐了一套项目结构 —— `routers/`、`models/`、`schemas/`、
-`dependencies.py` —— 但并没有帮你把这些目录和依赖接好。每个新项目都会长出
-略有不同的目录、重复的 session 依赖和手写的路由 import。
+很多人会问：现在都有 Claude Code / Codex 了，还要脚手架干嘛？答案恰恰在于**把确定性留给工具，把创造力留给 AI**：
 
-**fastgen-cli** 帮你生成这套结构，并在项目增长时保持它的一致性：
+- **结构不漂移**：让 AI 每次从零建 FastAPI 项目，很容易在不同对话里长出五套目录、重复写 `get_session`、漏挂路由。`fastgen` 用固定模板一次对齐 FastAPI 官方结构（`routers/`、`models/`、`schemas/`、`dependencies.py`）。
+- **省 Token、少返工**：CRUD、Alembic 迁移、内存库测试 fixture、路由注册表都是机械劳动。先用 `fastgen` 毫秒级生成可运行骨架，再让 AI 只写你的业务规则和边界校验，上下文更干净、出错更少。
+- **可校验、不怕改坏**：`fastgen doctor` 会静态检查过期注册表、未挂载路由和损坏的 `auto-mount` 块；已存在文件默认跳过，不会因为重跑脚手架覆盖掉 AI 或人刚写好的代码。
+- **天生适合 Agent 调用**：Rust 单文件二进制启动即用、无副作用、输出确定，既能当人手工具，也能直接塞进 Skill / CI 流水线；需要 AI 续写时，显式加 `--ai "<需求>"` 即可把骨架交给 `codex`/`opencode`。
+
+### 为什么适合用？
 
 - **默认 FastAPI 官方目录结构** —— `fastgen new my-app` 生成 `app/`：
   `main.py`、`dependencies.py`（`SessionDep`）、`core/`、`models/`、
@@ -34,15 +37,10 @@ FastAPI 官方推荐了一套项目结构 —— `routers/`、`models/`、`schem
   的 `tests/` 与 Alembic 迁移。
 - **一条命令产出可用 CRUD** —— `fastgen make resource item --fields
   "name:str, price:decimal"` 直接写出 model、schemas、内联 `SessionDep` 路由
-  和测试，没有 service / repository 样板层。
+  和测试，没有多余的 service / repository 样板层。
 - **路由与 Schema 骨架** —— `make router`、`make schema` 生成骨架并自动注册，
   路由自动挂载。
-- **结构体检** —— `fastgen doctor` 检测注册表过期条目、未挂载路由、损坏的
-  auto-mount 块，`--fix` 自动修复可修项。
-- **Rust 单文件二进制** —— 启动即用，运行工具本身不需要 Python 运行时。
-- **AI 代理可选** —— 传入 `--ai "<需求>"` 才会把骨架交给 `codex`/`opencode`；
-  不传时所有命令都是纯确定性的脚手架生成。
-- **不覆盖你的代码** —— 已存在的文件默认跳过，除非显式 `--force`。
+- **兼容性无痛** —— 旧项目或偏好垂直切片的团队仍可用 `--style modular` 继续使用。
 
 ## 安装
 

@@ -20,15 +20,29 @@ resources, and keep the router registry honest — in one command.
 
 ---
 
-## Why fastgen-cli?
+## Why you still need fastgen-cli in the AI era
 
-FastAPI ships with a recommended project layout — `routers/`, `models/`,
-`schemas/`, `dependencies.py` — but leaves wiring it up to you. Every new
-project ends up with slightly different folders, duplicated session helpers and
-hand-maintained router imports.
+When coding agents like Claude Code or Codex can write endpoints in seconds,
+the bottleneck shifts from typing boilerplate to **keeping structure consistent
+and verifiable**. Let the CLI handle deterministic wiring, and let AI focus on
+business logic:
 
-**fastgen-cli** generates that structure for you, and keeps it consistent as
-the project grows:
+- **Zero structural drift** — asking an AI to bootstrap FastAPI from scratch
+  produces slightly different folders, duplicated `get_session` helpers, and
+  forgotten router imports across sessions. `fastgen` locks in the official
+  FastAPI layout (`routers/`, `models/`, `schemas/`, `dependencies.py`).
+- **Fewer tokens, fewer retries** — CRUD wiring, Alembic setup, in-memory DB
+  test fixtures, and router registries are mechanical work. Scaffold a working
+  baseline in milliseconds, then hand only the domain logic to your agent.
+- **Verifiable and safe to re-run** — `fastgen doctor` catches stale registry
+  entries, unmounted routers, and broken `auto-mount` blocks. Existing files
+  are skipped by default unless `--force` is passed.
+- **Built for agents too** — a single self-contained Rust binary with instant
+  startup and predictable output. Pass `--ai "<spec>"` to opt in to handing the
+  scaffold off to `codex`/`opencode`; without it every command is pure
+  deterministic scaffolding.
+
+### Why it fits most FastAPI projects
 
 - **Official FastAPI layout by default** — `fastgen new my-app` creates `app/`
   with `main.py`, `dependencies.py` (`SessionDep`), `core/`, `models/`,
@@ -36,16 +50,11 @@ the project grows:
   with in-memory DB fixtures and Alembic migrations.
 - **Working CRUD in one command** — `fastgen make resource item --fields
   "name:str, price:decimal"` writes the model, schemas, inline `SessionDep`
-  router and tests. No service / repository ceremony.
+  router and tests. No unnecessary service / repository ceremony.
 - **Router and schema skeletons** — `make router` and `make schema` scaffold
   the pieces and register the router so it mounts automatically.
-- **Structure checks** — `fastgen doctor` detects stale registry entries,
-  unmounted routers and broken auto-mount blocks; `--fix` repairs what it can.
-- **Rust binary** — one self-contained executable, instant startup, no Python
-  runtime needed to run the tool.
-- **Opt-in AI agent** — pass `--ai "<spec>"` to hand the scaffold to
-  `codex`/`opencode`; without it every command is a pure deterministic scaffold.
-- **Never overwrites your code** — existing files are skipped unless `--force`.
+- **Backward compatible** — existing projects or teams that prefer vertical
+  slices can keep using `--style modular`.
 
 ## Installation
 
